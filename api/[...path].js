@@ -10,9 +10,25 @@ export default async function handler(request, response) {
   }
 
   const requestedPath = request.query.path;
-  const apiMethod = Array.isArray(requestedPath)
-    ? requestedPath.join("/")
-    : requestedPath;
+  const path = Array.isArray(request.query.path)
+    ? request.query.path
+    : [request.query.path].filter(Boolean);
+
+  const apiMethod = path[0];
+
+  const allowedMethods = [
+    "getStateInstance",
+    "checkAccount",
+    "sendMessage",
+    "receiveNotification",
+    "deleteNotification",
+  ];
+
+  if (!allowedMethods.includes(apiMethod)) {
+    return response.status(400).json({
+      error: "Некорректный метод GREEN-API",
+    });
+  }
 
   if (!apiMethod || !/^[a-zA-Z]+(?:\/\d+)?$/.test(apiMethod)) {
     response.status(400).json({ error: "Некорректный метод GREEN-API" });
