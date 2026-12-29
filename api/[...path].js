@@ -5,16 +5,29 @@ export default async function handler(request, response) {
   const apiToken = request.headers["x-green-api-token"];
 
   if (!instanceId || !apiToken) {
-    response.status(400).json({ error: "Введите ID инстанса и API Token" });
-    return;
+    return response.status(400).json({
+      error: "Введите ID инстанса и API Token",
+    });
   }
 
-  const requestedPath = request.query.path;
-  const path = Array.isArray(request.query.path)
-    ? request.query.path
-    : [request.query.path].filter(Boolean);
+  let pathParts = [];
 
-  const apiMethod = path[0];
+  if (Array.isArray(request.query?.path)) {
+    pathParts = request.query.path;
+  } else if (typeof request.query?.path === "string") {
+    pathParts = request.query.path.split("/");
+  } else {
+    const url = new URL(request.url, "https://localhost");
+    pathParts = url.pathname.split("/").filter(Boolean);
+
+    if (pathParts[0] === "api") {
+      pathParts.shift();
+    }
+  }
+
+  pathParts = pathParts.filter(Boolean);
+
+  const apiMethod = pathParts[0];
 
   const allowedMethods = [
     "getStateInstance",
@@ -27,21 +40,37 @@ export default async function handler(request, response) {
   if (!allowedMethods.includes(apiMethod)) {
     return response.status(400).json({
       error: "Некорректный метод GREEN-API",
+      receivedPath: pathParts,
     });
   }
 
-  if (!apiMethod || !/^[a-zA-Z]+(?:\/\d+)?$/.test(apiMethod)) {
-    response.status(400).json({ error: "Некорректный метод GREEN-API" });
-    return;
+  if (
+    apiMethod === "deleteNotification" &&
+    (pathParts.length !== 2 || !/^\d+$/.test(pathParts[1]))
+  ) {
+    return response.status(400).json({
+      error: "Не указан корректный receiptId",
+    });
+  }
+
+  if (apiMethod !== "deleteNotification" && pathParts.length !== 1) {
+    return response.status(400).json({
+      error: "Некорректный путь GREEN-API",
+    });
   }
 
   if (!["GET", "POST", "DELETE"].includes(request.method)) {
     response.setHeader("Allow", "GET, POST, DELETE");
-    response.status(405).json({ error: "Метод не поддерживается" });
-    return;
+    return response.status(405).json({
+      error: "Метод не поддерживается",
+    });
   }
 
-  const url = `${GREEN_API_URL}/waInstance${encodeURIComponent(instanceId)}/${apiMethod}/${encodeURIComponent(apiToken)}`;
+  const endpoint = pathParts.join("/");
+
+  const url =
+    `${GREEN_API_URL}/waInstance${encodeURIComponent(instanceId)}` +
+    `/${endpoint}/${encodeURIComponent(apiToken)}`;
 
   try {
     const apiResponse = await fetch(url, {
@@ -58,14 +87,16 @@ export default async function handler(request, response) {
     });
 
     const responseText = await apiResponse.text();
+
     response.status(apiResponse.status);
     response.setHeader(
       "Content-Type",
       apiResponse.headers.get("content-type") || "application/json",
     );
-    response.send(responseText);
+
+    return response.send(responseText);
   } catch (error) {
-    response.status(502).json({
+    return response.status(502).json({
       error:
         error instanceof Error
           ? error.message
